@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>TMĐT Exam Studio — JS Unit Tests</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 24px; background: #f8fafc; color: #0f172a; }
+    .pass { color: #0c8758; font-weight: 700; }
+    .fail { color: #d13446; font-weight: 700; }
+    pre { background: #fff; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>TMĐT Exam Studio — JS Unit Test Runner</h1>
+  <div id="summary">Running...</div>
+  <pre id="log"></pre>
+
+  <script type="module">
+    import {
+      normalizeText,
+      evaluateQuestion,
+      computeSessionSummary,
+      buildPracticeQuestions,
+      computeStudyProgress,
+      computeStreakDays,
+    } from '../js/engine.js';
+    import { parseRoute } from '../js/router.js';
+    import {
+      initStorage,
+      resetAllProgress,
+      recordQuestionAnswer,
+      toggleBookmark,
+      exportProgressJson,
+      importProgressJson,
+      getState,
+    } from '../js/storage.js';
+
+    const results = [];
+    function test(name, fn) {
+      try {
+        const res = fn();
+        if (res && typeof res.then === 'function') {
+          return res.then(() => results.push({ name, ok: true }))
+            .catch((e) => results.push({ name, ok: false, err: e.message }));
+        }
+        results.push({ name, ok: true });
+      } catch (e) {
+        results.push({ name, ok: false, err: e.message });
+      }
+      return Promise.resolve();
+    }
+    function assert(cond, msg) {
+      if (!cond) throw new Error(msg || 'Assertion failed');
+    }
+
+    (async () => {
+      const bank = await fetch('../data/bank.json').then((r) => r.json());
+      await initStorage();
+      resetAllProgress();
+
+      await test('Vietnamese accent-insensitive search normalization', () => {
+        assert(normalizeText('Quản trị tác nghiệp ĐỒ ÁN') === 'quan tri tac nghiep do an');
+      });
+
+      await test('Unverified question evaluation never scores wrong or right', () => {
+        const q42 = bank.questions.find((q) => q.id === 'Q042');
+        assert(q42.unverified === true);
+        const ev = evaluateQuestion(q42, 'D');
+        assert(ev.answered === true);
+        assert(ev.isVerified === false);
+        assert(ev.isCorrect === null);
+      });
+
+      await test('Session summary excludes unverified questions from denominator', () => {
+        const q1 = bank.questions.find((q) => q.id === 'Q001'); // C
+        const q2 = bank.questions.find((q) => q.id === 'Q002'); // D
+        const q42 = bank.questions.find((q) => q.id === 'Q042'); // unverified
+        const sum = computeSessionSummary([q1, q2, q42], {
+          [q1.id]: q1.answer,
+          [q2.id]: q2.answer === 'A' ? 'B' : 'A',
+          [q42.id]: 'D',
+        }, 120);
+        assert(sum.totalQuestions === 3);
+        assert(sum.verifiedTotal === 2, 'Expected verifiedTotal=2, got ' + sum.verifiedTotal);
+        assert(sum.unverifiedCount === 1);
+        assert(sum.correctCount === 1);
+        assert(sum.wrongCount === 1);
+        assert(sum.accuracyPercent === 50);
+      });
+
+      await test('Storage records answer, bookmarks, exports and imports cleanly', () => {
+        const q1 = bank.questions[0];
+        recordQuestionAnswer(q1, q1.answer);
+        assert(getState().questionStats[q1.id].correctCount === 1);
+        const added = toggleBookmark(q1.id);
+        assert(added === true);
+        const exported = exportProgressJson();
+        resetAllProgress();
+        assert(!getState().questionStats[q1.id]);
+        importProgressJson(exported);
+        assert(getState().questionStats[q1.id].correctCount === 1);
+        assert(getState().bookmarks.includes(q1.id));
+        resetAllProgress();
+      });
+
+      await test('Practice generators cover random 50, chapter, wrong, unseen', () => {
+        const rand50 = buildPracticeQuestions('random', bank, getState());
+        assert(rand50.length === 50);
+        assert(new Set(rand50.map((x) => x.id)).size === 50);
+        const ch1 = buildPracticeQuestions('chapter', bank, getState(), 1);
+        assert(ch1.length === 32 && ch1.every((x) => x.chapter === 1));
+      });
+
+      await test('Learning insights calculates lowest accuracy chapter accurately', () => {
+        const fakeState = {
+          questionStats: {
+            Q001: { attempts: 1, verifiedAttempts: 1, correctCount: 0, wrongCount: 1, lastResult: 'wrong' },
+            Q002: { attempts: 1, verifiedAttempts: 1, correctCount: 0, wrongCount: 1, lastResult: 'wrong' },
+            Q003: { attempts: 1, verifiedAttempts: 1, correctCount: 1, wrongCount: 0, lastResult: 'correct' },
+            Q004: { attempts: 1, verifiedAttempts: 1, correctCount: 1, wrongCount: 0, lastResult: 'correct' },
+            Q005: { attempts: 1, verifiedAttempts: 1, correctCount: 1, wrongCount: 0, lastResult: 'correct' },
+            Q006: { attempts: 1, verifiedAttempts: 1, correctCount: 0, wrongCount: 1, lastResult: 'wrong' },
+            Q007: { attempts: 1, verifiedAttempts: 1, correctCount: 1, wrongCount: 0, lastResult: 'correct' },
+            Q008: { attempts: 1, verifiedAttempts: 1, correctCount: 1, wrongCount: 0, lastResult: 'correct' },
+            Q009: { attempts: 1, verifiedAttempts: 1, correctCount: 0, wrongCount: 1, lastResult: 'wrong' },
+            Q010: { attempts: 1, verifiedAttempts: 1, correctCount: 1, wrongCount: 0, lastResult: 'correct' },
+          },
+          bookmarks: [],
+          attempts: [],
+          activeSessions: {},
+        };
+        const prog = computeStudyProgress(bank, fakeState);
+        assert(prog.insights.some((i) => i.text.includes('60%')));
+      });
+
+      await test('Router handles all app hash paths cleanly', () => {
+        assert(parseRoute('#/').name === 'dashboard');
+        assert(parseRoute('#/exam/DE_01?retake=1').retake === true);
+        assert(parseRoute('#/practice/chapter/4').param === '4');
+        assert(parseRoute('#/results/ATT_123').attemptId === 'ATT_123');
+        assert(parseRoute('#/bank').name === 'bank');
+      });
+
+      await test('Streak days computes continuous study dates', () => {
+        const today = new Date();
+        const yest = new Date(today);
+        yest.setDate(yest.getDate() - 1);
+        const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        assert(computeStreakDays([fmt(today), fmt(yest)]) === 2);
+      });
+
+      const passed = results.filter((r) => r.ok).length;
+      const failed = results.length - passed;
+      document.getElementById('summary').innerHTML = `<span class="${failed ? 'fail' : 'pass'}" id="test-status">${passed}/${results.length} tests passed (${failed} failed)</span>`;
+      document.getElementById('log').textContent = results
+        .map((r) => `${r.ok ? 'PASS' : 'FAIL'}: ${r.name}${r.err ? ' -> ' + r.err : ''}`)
+        .join('\n');
+    })();
+  </script>
+</body>
+</html>

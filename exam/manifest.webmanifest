@@ -1,0 +1,31 @@
+{
+  "name": "TMĐT Exam Studio — Ôn thi Quản trị Tác nghiệp TMĐT",
+  "short_name": "TMĐT Exam",
+  "description": "Ứng dụng ôn thi trắc nghiệm Quản trị Tác nghiệp Thương mại Điện tử với 306 câu hỏi chuẩn hóa và 20 đề thi bao phủ 100%.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#3b5bdb",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

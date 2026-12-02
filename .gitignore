@@ -1,5 +1,8 @@
 node_modules/
 .vercel
+.pytest_cache/
+__pycache__/
+*.pyc
 *.log
 *.tmp
 *.xlsx
